@@ -509,11 +509,11 @@ function quickScoreAdjust(matchIdx, setIdx, player, delta) {
 
     if (player === 1) {
         const current = set.score1 !== null ? set.score1 : 0;
-        const newScore = Math.max(0, Math.min(State.current.tieBreakPoints, current + delta));
+        const newScore = Math.max(0, Math.min(Utils.scoreCap(), current + delta));
         set.score1 = newScore;
     } else {
         const current = set.score2 !== null ? set.score2 : 0;
-        const newScore = Math.max(0, Math.min(State.current.tieBreakPoints, current + delta));
+        const newScore = Math.max(0, Math.min(Utils.scoreCap(), current + delta));
         set.score2 = newScore;
     }
     // Počítání po bodech: druhá strana začíná na nule, aby šel set rozhodnout
@@ -955,7 +955,9 @@ function saveCurrentAsTemplate() {
         rotationMode: State.current.rotationMode,
         rotationGender: State.current.rotationGender,
         rotationRanking: State.current.rotationRanking,
-        rotationRounds: State.current.rotationRounds
+        rotationRounds: State.current.rotationRounds,
+        rotationScoring: State.current.rotationScoring,
+        rotationTotal: State.current.rotationTotal
     };
 
     const templates = JSON.parse(localStorage.getItem('tournamentTemplates') || '[]');
@@ -990,7 +992,9 @@ function loadTemplate(id) {
             rotationMode: template.rotationMode,
             rotationGender: template.rotationGender,
             rotationRanking: template.rotationRanking,
-            rotationRounds: template.rotationRounds
+            rotationRounds: template.rotationRounds,
+            rotationScoring: template.rotationScoring || 'sets',
+            rotationTotal: template.rotationTotal || 24
         } : {})
     });
 

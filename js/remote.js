@@ -127,7 +127,7 @@ const Remote = {
         const count = Math.max((match.sets || []).length, data.bestOf || 1);
         const sets = Array.from({ length: count }, (_, i) => (match.sets || [])[i] || {});
         this.refData.count = count;
-        const max = data.tieBreakPoints || 30;
+        const max = (data.system === 'rotation' && data.rotationScoring === 'total') ? (data.rotationTotal || 24) : (data.tieBreakPoints || 30);
         const done = match.completed;
 
         return `

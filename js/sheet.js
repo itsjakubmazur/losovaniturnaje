@@ -73,7 +73,7 @@ const MatchSheet = {
         const p2 = Utils.getPlayerDisplayName(match.player2);
         const editable = !match.completed;
         const cur = this.currentSet(match);
-        const max = c.tieBreakPoints;
+        const max = Utils.scoreCap(c);
 
         const scoreCtl = (setIdx, player, value) => `
             <div class="score-ctl">
@@ -135,7 +135,7 @@ const MatchSheet = {
                     <span class="avatar avatar-lg">${Utils.getInitials(match.player1)}</span>
                     <span class="score-name">${p1}</span>
                 </div>
-                <div class="score-sets" aria-label="Sety ${w1} : ${w2}">
+                <div class="score-sets" aria-label="${Utils.totalPointsMode() ? 'Míče' : 'Sety'} ${w1} : ${w2}">
                     <span data-count="sheet-w1-${idx}">${w1}</span><span class="score-colon">:</span><span data-count="sheet-w2-${idx}">${w2}</span>
                 </div>
                 <div class="score-player ${match.completed && w2 > w1 ? 'is-winner' : ''}">

@@ -76,6 +76,16 @@ const Utils = {
     },
 
     // Validace setu
+    // Rotační čtyřhra na pevný počet míčů (Americano 24/32): zápas končí, když je odehráno N míčů
+    totalPointsMode(c = State.current) {
+        return c.system === 'rotation' && c.rotationScoring === 'total';
+    },
+
+    // Nejvyšší možné skóre jedné strany v setu
+    scoreCap(c = State.current) {
+        return this.totalPointsMode(c) ? (c.rotationTotal || 24) : c.tieBreakPoints;
+    },
+
     validateSet(score1, score2) {
         if (score1 === null || score2 === null) return true;
         const s1 = parseInt(score1);
@@ -83,6 +93,7 @@ const Utils = {
 
         if (isNaN(s1) || isNaN(s2)) return false;
         if (s1 < 0 || s2 < 0) return false;
+        if (this.totalPointsMode()) return s1 + s2 === (State.current.rotationTotal || 24);
         const target = State.current.pointsPerSet;   // cílová hranice setu
         const cap = State.current.tieBreakPoints;     // strop, kde stačí rozdíl 1
         const winByTwo = State.current.winByTwo !== false;

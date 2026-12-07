@@ -92,9 +92,11 @@ const Rotation = {
     },
 
     // Kolikrát hráč odehrál / seděl
-    playCounts(players, matches, sitOuts) {
+    // credit: pozdní příchozí dostanou „odehrané“ zápasy na úroveň ostatních, aby nemuseli hrát všechno
+    // bez pauzy a ostatní kvůli nim neseděli víc (stejně to řeší aplikace Racquet Time)
+    playCounts(players, matches, sitOuts, credit = {}) {
         const played = {}, sat = {}, lastSat = {};
-        players.forEach(p => { played[p.name] = 0; sat[p.name] = 0; lastSat[p.name] = -1; });
+        players.forEach(p => { played[p.name] = credit[p.name] || 0; sat[p.name] = 0; lastSat[p.name] = -1; });
         matches.forEach(m => {
             this.members(m.player1).concat(this.members(m.player2)).forEach(n => {
                 if (played[n] !== undefined) played[n]++;
@@ -241,6 +243,22 @@ const Rotation = {
         return { courts: result, cost: bestCost };
     },
 
+    // Finálové kolo: čtveřice přesně podle pořadí (1.–4. na kurtu 1, 5.–8. na kurtu 2…),
+    // uvnitř ideálně 1.+4. proti 2.+3.; opakovaný pár se obejde jiným rozdělením
+    finalsPlan(playing, ctx) {
+        const sorted = [...playing].sort((a, b) => ctx.rank[a.name] - ctx.rank[b.name]);
+        const courts = [];
+        let cost = 0;
+        for (let i = 0; i + 4 <= sorted.length; i += 4) {
+            const q = sorted.slice(i, i + 4);
+            const best = this.bestSplit(q, ctx);
+            const s = this.SPLITS[best.split];
+            cost += best.cost;
+            courts.push([[q[s[0]], q[s[1]]], [q[s[2]], q[s[3]]]]);
+        }
+        return { courts, cost };
+    },
+
     // Průběžné pořadí pro Mexicano (index 0 = první); bez výsledků podle síly
     rankOrder(players, matches, rating) {
         const st = this.individualStats(players, matches);
@@ -254,24 +272,39 @@ const Rotation = {
     },
 
     // Čistá funkce: naplánuje jedno kolo. Používá se v aplikaci i v testech.
-    planRound({ players, matches, sitOuts, numCourts, mode = 'americano', gender = 'ignore', ranking = 'wins', rnd = Math.random }) {
+    // Kdo ještě nemá žádnou historii, přestože už se hrálo: kredit = nejmenší počet zápasů ostatních
+    lateCredits(players, matches, sitOuts, credit = {}) {
+        if (!matches.length) return {};
+        const counts = this.playCounts(players, matches, sitOuts, credit);
+        const seen = new Set();
+        matches.forEach(m => this.members(m.player1).concat(this.members(m.player2)).forEach(n => seen.add(n)));
+        Object.values(sitOuts || {}).forEach(list => (list || []).forEach(n => seen.add(n)));
+        const veterans = players.filter(p => seen.has(p.name) || credit[p.name] !== undefined);
+        if (!veterans.length) return {};
+        const floor = Math.min(...veterans.map(p => counts.played[p.name]));
+        const add = {};
+        players.forEach(p => { if (!seen.has(p.name) && credit[p.name] === undefined) add[p.name] = floor; });
+        return add;
+    },
+
+    planRound({ players, matches, sitOuts, numCourts, mode = 'americano', gender = 'ignore', ranking = 'wins', credit = {}, finals = false, rnd = Math.random }) {
         const courts = Math.min(numCourts, Math.floor(players.length / 4));
         if (courts < 1) return null;
         const prevRounds = Object.keys(sitOuts || {}).map(Number);
         const lastRound = matches.length ? Math.max(...matches.map(m => m.round || 0)) : (prevRounds.length ? Math.max(...prevRounds) : -1);
 
-        const counts = this.playCounts(players, matches, sitOuts);
-        const sitting = this.chooseSitOuts(players, players.length - courts * 4, counts, lastRound, rnd);
-        const playing = players.filter(p => !sitting.includes(p));
-
+        const counts = this.playCounts(players, matches, sitOuts, credit);
         const rating = this.ratings(players, matches);
         this._ranking = ranking;
-        const ctx = {
-            mode, gender, rating,
-            hist: this.history(matches),
-            rank: mode === 'mexicano' ? this.rankOrder(players, matches, rating) : {}
-        };
-        const plan = this.optimize(playing, ctx, rnd);
+        const rank = (mode === 'mexicano' || finals) ? this.rankOrder(players, matches, rating) : {};
+
+        // Ve finálovém kole nesmí sedět první čtyři
+        const sitPool = finals ? players.filter(p => rank[p.name] >= 4) : players;
+        const sitting = this.chooseSitOuts(sitPool, players.length - courts * 4, counts, lastRound, rnd);
+        const playing = players.filter(p => !sitting.includes(p));
+
+        const ctx = { mode: finals ? 'mexicano' : mode, gender, rating, hist: this.history(matches), rank };
+        const plan = finals ? this.finalsPlan(playing, ctx) : this.optimize(playing, ctx, rnd);
 
         // Souhrn kvality losu
         let partnerRepeats = 0, opponentRepeats = 0;
@@ -322,7 +355,9 @@ const Rotation = {
     // Řazení: průměr na zápas (spravedlivé, když někdo seděl častěji), pak rozdíl míčů na zápas
     compareStats(a, b) {
         if ((a.played > 0) !== (b.played > 0)) return a.played > 0 ? 1 : -1;
-        return (a.avg - b.avg) || (a.avgDiff - b.avgDiff) || (a.wins - b.wins);
+        // Shoda: průměrný rozdíl míčů, pak podíl výher, pak méně odehraných zápasů (kdo méně seděl, je výš jen při úplné shodě)
+        const winRate = s => s.played ? s.wins / s.played : 0;
+        return (a.avg - b.avg) || (a.avgDiff - b.avgDiff) || (winRate(a) - winRate(b)) || (a.pointsWon - b.pointsWon);
     },
 
     standings() {
@@ -343,7 +378,7 @@ const Rotation = {
         return Utils.filterParticipantsByDiscipline(State.current.participants);
     },
 
-    generateRound() {
+    generateRound(finals = false) {
         const c = State.current;
         const players = this.players();
         if (players.length < 4) {
@@ -351,6 +386,8 @@ const Rotation = {
             return false;
         }
         if (!c.rotationSitOuts) c.rotationSitOuts = {};
+        if (!c.rotationCredit) c.rotationCredit = {};
+        Object.assign(c.rotationCredit, this.lateCredits(players, c.matches, c.rotationSitOuts, c.rotationCredit));
 
         const plan = this.planRound({
             players,
@@ -359,15 +396,22 @@ const Rotation = {
             numCourts: c.numCourts || 1,
             mode: c.rotationMode || 'americano',
             gender: c.rotationGender || 'ignore',
-            ranking: c.rotationRanking || 'wins'
+            ranking: c.rotationRanking || 'points',
+            credit: c.rotationCredit,
+            finals
         });
         if (!plan) return false;
 
         const round = plan.round;
         plan.courts.forEach(([t1, t2], i) => {
             const m = Matches.createMatch(this.makeTeam(t1[0], t1[1]), this.makeTeam(t2[0], t2[1]), round, i + 1);
+            if (finals) {
+                m.roundName = 'Finálové kolo';
+                m.finalsCourt = i === 0 ? 'Finále o 1. místo' : `O ${i * 4 + 1}.–${i * 4 + 4}. místo`;
+            }
             c.matches.push(m);
         });
+        if (finals) c.rotationFinalsRound = round;
         c.rotationSitOuts[round] = plan.sitting.map(p => p.name);
         if (!c.rounds.includes(round)) c.rounds.push(round);
         this.lastQuality = plan;
@@ -394,6 +438,28 @@ const Rotation = {
         Utils.showNotification(`${plan.round + 1}. kolo vylosováno: ${this.describeQuality(plan)}`);
     },
 
+    // Finálové kolo: první čtyři z tabulky spolu na kurtu 1 (1.+4. proti 2.+3.), další čtveřice podle pořadí
+    finalsRound() {
+        const c = State.current;
+        const lastRound = c.rounds.length ? Math.max(...c.rounds) : -1;
+        const unfinished = c.matches.filter(m => m.round === lastRound && !m.completed).length;
+        if (unfinished) {
+            Utils.showNotification('Finálové kolo se losuje podle konečného pořadí. Nejdřív dohrajte všechny zápasy.', 'error');
+            return;
+        }
+        if (!confirm('Vylosovat finálové kolo? První čtyři z tabulky si to rozdají na kurtu 1 (1.+4. proti 2.+3.), další hrají po čtveřicích podle pořadí. Body z finále se započítají do tabulky.')) return;
+        const plan = this.generateRound(true);
+        if (!plan) return;
+        State.save();
+        UI.render();
+        Utils.showNotification('Finálové kolo vylosováno');
+    },
+
+    hasFinals() {
+        const c = State.current;
+        return c.rotationFinalsRound !== undefined && c.rotationFinalsRound !== null && c.rounds.includes(c.rotationFinalsRound);
+    },
+
     // Poslední kolo jde přelosovat, dokud se v něm nezačalo hrát
     canRedraw() {
         const c = State.current;
@@ -410,7 +476,9 @@ const Rotation = {
         c.matches = c.matches.filter(m => m.round !== last);
         c.rounds = c.rounds.filter(r => r !== last);
         if (c.rotationSitOuts) delete c.rotationSitOuts[last];
-        const plan = this.generateRound();
+        const wasFinals = c.rotationFinalsRound === last;
+        if (wasFinals) delete c.rotationFinalsRound;
+        const plan = this.generateRound(wasFinals);
         State.save();
         UI.render();
         if (plan) Utils.showNotification(`${plan.round + 1}. kolo přelosováno: ${this.describeQuality(plan)}`);

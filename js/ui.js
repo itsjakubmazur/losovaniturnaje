@@ -251,6 +251,7 @@ const UI = {
 
     rulesSummary() {
         const c = State.current;
+        if (Utils.totalPointsMode(c)) return `Zápas na ${c.rotationTotal || 24} míčů, každý míč se počítá hráčům páru do tabulky. Nastavení setů níže se nepoužije.`;
         const unit = c.sport === 'tennis' ? 'gemů' : 'bodů';
         const sets = c.bestOf === 1 ? 'Jeden set' : `Na ${Math.ceil(c.bestOf / 2)} vítězné sety`;
         return `${sets} do ${c.pointsPerSet} ${unit}${c.winByTwo !== false ? ` o dva, nejvýš ${c.tieBreakPoints}` : ''}. Výhra ${c.pointsForWin} ${Utils.plural(c.pointsForWin, 'bod', 'body', 'bodů')} do tabulky, remíza ${c.pointsForDraw}.`;
@@ -304,8 +305,17 @@ const UI = {
                     ${this.field('Pohlaví', this.segmented('rotationGender', [['ignore', 'Nezohledňovat'], ['balance', 'Mix proti mixu'], ['mixed', 'Páry muž + žena']], gender, 'str'),
                         genderHint + (gender !== 'ignore' ? ' Pohlaví nastavíte u hráčů.' : ''))}
                     <div class="field-row">
+                        ${this.field('Zápas', this.segmented('rotationScoring', [['total', 'Na počet míčů'], ['sets', 'Na sety']], c.rotationScoring || 'total', 'str'),
+                            (c.rotationScoring || 'total') === 'total'
+                                ? 'Hraje se, dokud nepadne daný počet míčů (třeba 14:10). Každý míč se počítá do tabulky, zápasy trvají podobně dlouho.'
+                                : 'Podle pravidel níže (sety do 21). Zápasy mohou trvat různě dlouho.')}
+                        ${(c.rotationScoring || 'total') === 'total'
+                            ? this.field('Míčů v zápase', this.segmented('rotationTotal', [[16, '16'], [24, '24'], [32, '32']], c.rotationTotal || 24), '24 míčů trvá zhruba 10–15 minut')
+                            : ''}
+                    </div>
+                    <div class="field-row">
                         ${this.field('Počet kol', this.stepper('rotationRounds', c.rotationRounds || 7, 1, 30), 'Pro odhad času, kola navíc jdou přidat')}
-                        ${this.field('Pořadí podle', this.segmented('rotationRanking', [['wins', 'Výher'], ['points', 'Uhraných míčů']], c.rotationRanking || 'wins', 'str'), 'Počítá se průměr na zápas, kdo seděl, není znevýhodněn')}
+                        ${this.field('Pořadí podle', this.segmented('rotationRanking', [['points', 'Uhraných míčů'], ['wins', 'Výher']], c.rotationRanking || 'points', 'str'), 'Počítá se průměr na zápas, kdo seděl, není znevýhodněn')}
                     </div>
                     <p class="note">${Icons.svg('court')}${Rotation.setupHint()}</p>
                 </div>`;
@@ -667,8 +677,12 @@ const UI = {
             const last = Math.max(...c.rounds);
             const ready = c.matches.filter(m => m.round === last).every(m => m.completed);
             const planned = c.rotationRounds || 7;
-            if (Rotation.canRedraw()) phase.push(`<button class="btn btn-secondary" onclick="Rotation.redrawLast()" title="Vylosovat poslední kolo jinak (dokud se nezačalo hrát)">${Icons.svg('refresh')}Přelosovat ${last + 1}. kolo</button>`);
-            phase.push(`<button class="btn ${ready ? 'btn-primary' : 'btn-secondary'}" onclick="Rotation.nextRound()">${Icons.svg('shuffle')}Vylosovat ${last + 2}. kolo${last + 1 >= planned ? ' (navíc)' : ''}</button>`);
+            const finals = Rotation.hasFinals();
+            if (Rotation.canRedraw()) phase.push(`<button class="btn btn-secondary" onclick="Rotation.redrawLast()" title="Vylosovat poslední kolo jinak (dokud se nezačalo hrát)">${Icons.svg('refresh')}Přelosovat ${finals && c.rotationFinalsRound === last ? 'finále' : `${last + 1}. kolo`}</button>`);
+            if (!finals) {
+                if (c.rounds.length >= 2) phase.push(`<button class="btn ${ready && last + 1 >= planned ? 'btn-primary' : 'btn-secondary'}" onclick="Rotation.finalsRound()" title="První čtyři z tabulky spolu na kurtu 1, ostatní po čtveřicích podle pořadí">${Icons.svg('trophy')}Finálové kolo</button>`);
+                phase.push(`<button class="btn ${ready && last + 1 < planned ? 'btn-primary' : 'btn-secondary'}" onclick="Rotation.nextRound()">${Icons.svg('shuffle')}Vylosovat ${last + 2}. kolo${last + 1 >= planned ? ' (navíc)' : ''}</button>`);
+            }
         }
         if (c.playoffBracket && c.playoffBracket.type !== 'positional' && c.playoffBracket.currentRound < c.playoffBracket.totalRounds - 1) {
             const ready = c.matches.filter(m => m.knockoutRound === c.playoffBracket.currentRound).every(m => m.completed);
@@ -876,7 +890,7 @@ const UI = {
         const total = c.matches.length;
         const completed = c.matches.filter(m => m.completed).length;
         const allCompleted = total > 0 && completed === total &&
-            (c.system !== 'rotation' || c.rounds.length >= (c.rotationRounds || 7));
+            (c.system !== 'rotation' || c.rounds.length >= (c.rotationRounds || 7) || Rotation.hasFinals());
         const isGroups = c.system === 'groups';
 
         const actions = `

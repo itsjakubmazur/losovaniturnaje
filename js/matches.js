@@ -11,6 +11,8 @@ const Matches = {
             Swiss.generateFirstRound();
         } else if (State.current.system === 'rotation') {
             State.current.rotationSitOuts = {};
+            State.current.rotationCredit = {};
+            delete State.current.rotationFinalsRound;
             const plan = Rotation.generateRound();
             if (!plan) return;
             goToMatches();
@@ -127,7 +129,8 @@ const Matches = {
 
     createMatch(p1, p2, round, court) {
         const sets = [];
-        for (let i = 0; i < State.current.bestOf; i++) {
+        const setCount = Utils.totalPointsMode() ? 1 : State.current.bestOf;
+        for (let i = 0; i < setCount; i++) {
             sets.push({ score1: null, score2: null });
         }
         
@@ -146,8 +149,10 @@ const Matches = {
 
     // Set je rozhodnutý, když jsou obě čísla a skóre odpovídá pravidlům (hranice, rozdíl, strop)
     setDecided(set) {
-        return !!set && set.score1 !== null && set.score2 !== null && set.score1 !== undefined && set.score2 !== undefined
-            && set.score1 !== set.score2 && Utils.validateSet(set.score1, set.score2);
+        if (!set || set.score1 === null || set.score2 === null || set.score1 === undefined || set.score2 === undefined) return false;
+        // Na pevný počet míčů je platná i remíza (např. 12:12)
+        if (Utils.totalPointsMode()) return Utils.validateSet(set.score1, set.score2);
+        return set.score1 !== set.score2 && Utils.validateSet(set.score1, set.score2);
     },
 
     // Rozehraný set: první nerozhodnutý; -1, když už má někdo potřebný počet setů
@@ -164,6 +169,11 @@ const Matches = {
     },
 
     setsWon(match) {
+        // Na pevný počet míčů je „skóre zápasu“ přímo počet míčů (14:10)
+        if (Utils.totalPointsMode()) {
+            const set = (match.sets || [])[0] || {};
+            return [set.score1 || 0, set.score2 || 0];
+        }
         const sets = (match.sets || []).filter(s => s && s.score1 !== null && s.score2 !== null && s.score1 !== undefined);
         return [sets.filter(s => s.score1 > s.score2).length, sets.filter(s => s.score2 > s.score1).length];
     },
@@ -179,7 +189,7 @@ const Matches = {
 
         let center;
         if (match.completed) {
-            center = `<span class="mr-result">${w1}:${w2}</span><span class="mr-sets">${sets}</span>`;
+            center = `<span class="mr-result">${w1}:${w2}</span>${Utils.totalPointsMode() ? '' : `<span class="mr-sets">${sets}</span>`}`;
         } else if (match.playing) {
             center = `<span class="mr-live"><span class="live-dot"></span>${sets || 'hraje se'}</span>`;
         } else {
@@ -203,6 +213,7 @@ const Matches = {
                 <span class="mr-tags">
                     ${match.playing || match.completed ? `<span class="tag">K${match.court}</span>` : ''}
                     ${match.group ? `<span class="tag tag-group">${match.group}</span>` : ''}
+                    ${match.finalsCourt ? `<span class="tag tag-finals" title="${match.finalsCourt}">${match.finalsCourt.startsWith('Finále') ? 'Finále' : match.finalsCourt.replace('O ', '').replace(' místo', '')}</span>` : ''}
                     ${State.current.notes[idx] ? `<span class="tag" title="Má poznámku">${Icons.svg('note')}</span>` : ''}
                 </span>
                 <span class="mr-p mr-p1 ${winner === 1 ? 'is-winner' : ''} ${winner === 2 ? 'is-loser' : ''}">${Utils.getPlayerDisplayName(match.player1)}</span>
@@ -254,7 +265,7 @@ const Matches = {
         });
 
         // Pro Best of 1 stačí jeden vyplněný set
-        if (State.current.bestOf === 1) {
+        if (State.current.bestOf === 1 || Utils.totalPointsMode()) {
             if (filledSets < 1) {
                 Utils.showNotification('Vyplňte skóre setu!', 'error');
                 return;
@@ -267,7 +278,7 @@ const Matches = {
         }
 
         // Pro Best of 3/5 - varování pokud není rozhodnuto (ale povolit remízy a zápasy na čas)
-        if (State.current.bestOf > 1) {
+        if (State.current.bestOf > 1 && !Utils.totalPointsMode()) {
             const requiredSets = Math.ceil(State.current.bestOf / 2);
             if (p1SetsWon < requiredSets && p2SetsWon < requiredSets && filledSets > 0) {
                 Utils.showNotification('Zápas nemá vítěze na sety (remíza nebo hra na čas). Uloženo i tak.', 'error');

@@ -39,8 +39,11 @@ const State = {
         knockoutLosersBrackets: [],
         rotationMode: 'americano',
         rotationGender: 'ignore',
-        rotationRanking: 'wins',
+        rotationRanking: 'points',
         rotationRounds: 7,
+        rotationScoring: 'total',
+        rotationTotal: 24,
+        rotationCredit: {},
         rotationSitOuts: {},
         history: []
     },
@@ -288,8 +291,11 @@ const State = {
                 knockoutLosersBrackets: [],
                 rotationMode: 'americano',
                 rotationGender: 'ignore',
-                rotationRanking: 'wins',
+                rotationRanking: 'points',
                 rotationRounds: 7,
+                rotationScoring: 'total',
+                rotationTotal: 24,
+                rotationCredit: {},
                 rotationSitOuts: {},
                 history: this.current.history
             };
