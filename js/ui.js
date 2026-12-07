@@ -233,6 +233,10 @@ const UI = {
         if (c.system === 'roundrobin') matches = n * (n - 1) / 2;
         else if (c.system === 'knockout') matches = n - 1 + (c.thirdPlaceMatch ? 1 : 0);
         else if (c.system === 'swiss') matches = Math.max(3, Math.ceil(Math.log2(n)) + 1) * Math.floor(n / 2);
+        else if (c.system === 'rotation') {
+            if (n < 4) return null;
+            matches = (c.rotationRounds || 7) * Math.min(c.numCourts || 1, Math.floor(n / 4));
+        }
         else if (c.system === 'groups') {
             const g = Math.max(1, Math.min(c.numGroups, n));
             const base = Math.floor(n / g), extra = n % g;
@@ -282,6 +286,29 @@ const UI = {
             systemOptions = `<div class="sub-options">${this.switchRow('third-place-match', c.thirdPlaceMatch, 'Zápas o 3. místo', 'Poražení semifinalisté hrají o bronz.')}</div>`;
         } else if (c.system === 'swiss') {
             systemOptions = `<div class="sub-options"><p class="note">${Icons.svg('info')}Po každém kole se párují hráči s podobným počtem bodů. Obvykle se hraje 5 až 7 kol, další kolo spustíte v kroku Zápasy.</p></div>`;
+        } else if (c.system === 'rotation') {
+            const mode = c.rotationMode || 'americano';
+            const gender = c.rotationGender || 'ignore';
+            const genderHint = {
+                ignore: 'Páry se skládají jen podle síly a toho, kdo s kým už hrál.',
+                balance: 'Proti sobě hrají páry stejného složení: mix proti mixu, pánský pár proti pánskému. Kde to nejde, vyrovná to síla hráčů.',
+                mixed: 'Každý pár tvoří muž a žena, pokud to počty dovolí.'
+            }[gender];
+            systemOptions = `
+                <div class="sub-options">
+                    <p class="note">${Icons.svg('info')}Hráči se přihlašují jednotlivě. Každé kolo dostane každý jiného spoluhráče a pořadí se počítá pro jednotlivce. Další kolo vylosujete v kroku Zápasy.</p>
+                    ${this.field('Losování párů', this.segmented('rotationMode', [['americano', 'Americano'], ['mexicano', 'Mexicano']], mode, 'str'),
+                        mode === 'americano'
+                            ? 'Páry se skládají tak, aby byly zápasy vyrovnané (silnější se slabším). Síla vychází z nasazení a upravuje se podle výsledků.'
+                            : 'Podle průběžného pořadí: na kurtu hrají hráči blízko sebe v tabulce, 1. a 4. proti 2. a 3. Nahoře se potkávají nejlepší.')}
+                    ${this.field('Pohlaví', this.segmented('rotationGender', [['ignore', 'Nezohledňovat'], ['balance', 'Mix proti mixu'], ['mixed', 'Páry muž + žena']], gender, 'str'),
+                        genderHint + (gender !== 'ignore' ? ' Pohlaví nastavíte u hráčů.' : ''))}
+                    <div class="field-row">
+                        ${this.field('Počet kol', this.stepper('rotationRounds', c.rotationRounds || 7, 1, 30), 'Pro odhad času, kola navíc jdou přidat')}
+                        ${this.field('Pořadí podle', this.segmented('rotationRanking', [['wins', 'Výher'], ['points', 'Uhraných míčů']], c.rotationRanking || 'wins', 'str'), 'Počítá se průměr na zápas, kdo seděl, není znevýhodněn')}
+                    </div>
+                    <p class="note">${Icons.svg('court')}${Rotation.setupHint()}</p>
+                </div>`;
         }
 
         return `
@@ -300,14 +327,14 @@ const UI = {
                         </div>
                     </section>
 
-                    <section class="panel">
+                    ${c.system === 'rotation' ? '' : `<section class="panel">
                         <h2 class="panel-title">Disciplína</h2>
                         <div class="choice-grid choice-grid-3">
                             ${disc('singles', 'Dvouhra', 'Jeden na jednoho')}
                             ${disc('doubles', 'Čtyřhra', 'Páry proti sobě')}
                             ${disc('mixed', 'Smíšené', 'Dvouhry i čtyřhry')}
                         </div>
-                    </section>
+                    </section>`}
 
                     <section class="panel">
                         <h2 class="panel-title">Herní systém</h2>
@@ -316,6 +343,7 @@ const UI = {
                             ${sys('groups', i18n.t('system.groups'), 'Skupiny, pak pavouk')}
                             ${sys('knockout', i18n.t('system.knockout'), 'Kdo prohraje, končí')}
                             ${sys('swiss', i18n.t('system.swiss'), 'Párování podle bodů')}
+                            ${sys('rotation', i18n.t('system.rotation'), 'Každé kolo jiný spoluhráč')}
                         </div>
                         ${systemOptions}
                     </section>
@@ -392,7 +420,10 @@ const UI = {
         const c = State.current;
         const list = c.participants;
         const present = list.filter(p => !p.absent).length;
-        const doubles = c.disciplineType === 'doubles';
+        const rotation = c.system === 'rotation';
+        const doubles = c.disciplineType === 'doubles' && !rotation;
+        const askGender = rotation && (c.rotationGender || 'ignore') !== 'ignore';
+        const singlesInRotation = rotation ? list.filter(p => p.partner).length : 0;
 
         const desc = list.length
             ? `Přítomno <strong data-count="present">${present}</strong> z ${list.length}. Kdo nepřišel, toho přepněte a do losu se nezapočítá.`
@@ -406,6 +437,7 @@ const UI = {
                 <span class="quick-add-icon">${Icons.svg('plus')}</span>
                 <input id="qa-name" class="qa-input" placeholder="${doubles ? 'Hráč' : 'Jméno a příjmení'}" aria-label="Jméno hráče">
                 ${doubles ? `<input id="qa-partner" class="qa-input" placeholder="Partner" aria-label="Partner">` : ''}
+                ${askGender ? `<select id="qa-gender" class="qa-input qa-gender" aria-label="Pohlaví"><option value="M" ${UI.lastGender !== 'F' ? 'selected' : ''}>Muž</option><option value="F" ${UI.lastGender === 'F' ? 'selected' : ''}>Žena</option></select>` : ''}
                 <input id="qa-club" class="qa-input qa-club" placeholder="Klub (nepovinné)" aria-label="Klub">
                 <button type="submit" class="btn btn-primary">Přidat</button>
             </form>
@@ -420,13 +452,15 @@ const UI = {
                 </div>
             </div>
 
+            ${singlesInRotation ? `<div class="banner">${Icons.svg('info')}<span>${singlesInRotation} ${Utils.plural(singlesInRotation, 'záznam je zadaný jako pár', 'záznamy jsou zadané jako páry', 'záznamů je zadaných jako páry')}. V rotační čtyřhře se páry skládají losem, proto se do losu nezapočítají. Zadejte hráče jednotlivě.</span></div>` : ''}
+            ${askGender && list.some(p => !p.partner && !p.gender) ? `<div class="banner">${Icons.svg('info')}<span>U některých hráčů chybí pohlaví. Losování s nimi počítá jako s neutrálními. Doplníte ho tlačítkem upravit.</span></div>` : ''}
             ${list.length > 0 ? `
                 <ul class="roster" id="roster">
                     ${list.map((p, i) => `
                         <li class="roster-row ${p.absent ? 'is-absent' : ''}" data-idx="${i}" data-search="${Utils.getPlayerDisplayNamePlain(p).toLowerCase()} ${(p.partner || '').toLowerCase()} ${(p.club || '').toLowerCase()}">
                             <span class="avatar">${Utils.getInitials(p)}</span>
                             <span class="roster-name">
-                                <span class="roster-primary">${p.partner ? `${p.name} <span class="amp">&amp;</span> ${p.partner}` : p.name}</span>
+                                <span class="roster-primary">${p.partner ? `${p.name} <span class="amp">&amp;</span> ${p.partner}` : p.name}${rotation && p.gender ? ` <span class="tag tag-gender" title="${p.gender === 'F' ? 'Žena' : 'Muž'}">${p.gender === 'F' ? 'Ž' : 'M'}</span>` : ''}</span>
                                 <span class="roster-secondary">${[p.teamName, p.club || 'Bez klubu'].filter(Boolean).join(', ')}</span>
                             </span>
                             ${p.seed ? `<span class="seed" title="Nasazení (10 = nejsilnější)">${p.seed}</span>` : '<span></span>'}
@@ -458,6 +492,7 @@ const UI = {
 
     renderDraw() {
         const c = State.current;
+        if (c.system === 'rotation') return this.renderRotationDraw();
         const pool = Utils.filterParticipantsByDiscipline(c.participants);
         const isGroups = c.system === 'groups';
         const hasGroups = c.groups.length > 0;
@@ -524,6 +559,35 @@ const UI = {
                 </div>` : ''}
             <div class="draw-stage">${body}</div>
         `;
+    },
+
+    // Rotační čtyřhra: los se dělá po kolech, tady jen přehled hráčů a první kolo
+    renderRotationDraw() {
+        const c = State.current;
+        const pool = Rotation.players();
+        const hasMatches = c.matches.length > 0;
+        const modeName = (c.rotationMode || 'americano') === 'mexicano' ? 'Mexicano' : 'Americano';
+        const genderName = { ignore: '', balance: ', mix proti mixu', mixed: ', páry muž + žena' }[c.rotationGender || 'ignore'];
+        const actions = hasMatches
+            ? `<button class="btn btn-primary" onclick="goToMatches()">Na zápasy ${Icons.svg('arrowRight')}</button>`
+            : `<button class="btn btn-primary btn-lg" onclick="Matches.generate()" ${pool.length < 4 ? 'disabled' : ''}>${Icons.svg('shuffle')}Vylosovat 1. kolo</button>`;
+        const g = p => p.gender === 'F' ? ' <span class="tag tag-gender">Ž</span>' : p.gender === 'M' && c.rotationGender !== 'ignore' ? ' <span class="tag tag-gender">M</span>' : '';
+        return `
+            ${this.pageHead(i18n.t('step.draw'), `${Utils.getSystemName()} (${modeName}${genderName}). ${Rotation.setupHint()}`, actions)}
+            ${hasMatches ? `
+                <div class="banner">
+                    ${Icons.svg('info')}
+                    <span>Kola se losují postupně v kroku Zápasy. Začít znovu od 1. kola smaže všechny zápasy a výsledky.</span>
+                    <span class="banner-actions">
+                        <button class="btn btn-quiet" onclick="if(confirm('Smazat všechny zápasy a výsledky a vylosovat znovu 1. kolo?')) Matches.generate()">${Icons.svg('refresh')}Začít znovu</button>
+                    </span>
+                </div>` : ''}
+            <div class="draw-stage">
+                <div class="draw-pool">
+                    ${pool.map(p => `<span class="pool-chip">${p.name}${g(p)}${p.seed ? ` <span class="seed">${p.seed}</span>` : ''}</span>`).join('')}
+                </div>
+                ${!hasMatches ? `<p class="hint center">Losování sestaví páry tak, aby nikdo nehrál dvakrát se stejným spoluhráčem a soupeři se co nejvíc střídali. Kdo přijde později, toho stačí přidat nebo označit jako přítomného, zapojí se od dalšího kola.</p>` : ''}
+            </div>`;
     },
 
     // Los s animací: jména se zatřesou, pak „odletí“ na nová místa (FLIP)
@@ -599,6 +663,13 @@ const UI = {
             const ready = c.matches.filter(m => m.round === c.swissRound - 1).every(m => m.completed);
             phase.push(`<button class="btn ${ready ? 'btn-primary' : 'btn-secondary'}" onclick="Swiss.generateNextRound()" ${ready ? '' : 'disabled'}>${Icons.svg('shuffle')}Vylosovat ${c.swissRound + 1}. kolo</button>`);
         }
+        if (c.system === 'rotation') {
+            const last = Math.max(...c.rounds);
+            const ready = c.matches.filter(m => m.round === last).every(m => m.completed);
+            const planned = c.rotationRounds || 7;
+            if (Rotation.canRedraw()) phase.push(`<button class="btn btn-secondary" onclick="Rotation.redrawLast()" title="Vylosovat poslední kolo jinak (dokud se nezačalo hrát)">${Icons.svg('refresh')}Přelosovat ${last + 1}. kolo</button>`);
+            phase.push(`<button class="btn ${ready ? 'btn-primary' : 'btn-secondary'}" onclick="Rotation.nextRound()">${Icons.svg('shuffle')}Vylosovat ${last + 2}. kolo${last + 1 >= planned ? ' (navíc)' : ''}</button>`);
+        }
         if (c.playoffBracket && c.playoffBracket.type !== 'positional' && c.playoffBracket.currentRound < c.playoffBracket.totalRounds - 1) {
             const ready = c.matches.filter(m => m.knockoutRound === c.playoffBracket.currentRound).every(m => m.completed);
             phase.push(`<button class="btn ${ready ? 'btn-primary' : 'btn-secondary'}" onclick="advancePlayoffRound()" id="advance-playoff-btn" ${ready ? '' : 'disabled'}>${Icons.svg('bracket')}Další fáze pavouka</button>`);
@@ -672,12 +743,14 @@ const UI = {
                     if (roundMatches.length === 0) return '';
                     const doneCount = roundMatches.filter(m => m.completed).length;
                     const roundName = roundMatches[0]?.roundName || `${roundIndex + 1}. kolo`;
+                    const sitting = c.system === 'rotation' ? ((c.rotationSitOuts || {})[roundIndex] || []) : [];
                     return `
                         <section class="round-section">
                             <header class="round-header">
                                 <h3>${roundName}</h3>
                                 <span class="round-count ${doneCount === roundMatches.length ? 'is-done' : ''}">${doneCount === roundMatches.length ? `${Icons.svg('check')}Dohráno` : `${doneCount} z ${roundMatches.length}`}</span>
                             </header>
+                            ${sitting.length ? `<p class="round-sitouts">${Icons.svg('clock')}Pauza: ${sitting.join(', ')}</p>` : ''}
                             <div class="match-list">${roundMatches.map(m => Matches.renderRow(m)).join('')}</div>
                         </section>`;
                 }).join('')}
@@ -690,6 +763,7 @@ const UI = {
         Stats.calculate();
         const s = State.current.standings;
         if (!s || s.length === 0) return '<div class="empty-state"><p>Pořadí se objeví po prvním dohraném zápase.</p></div>';
+        if (State.current.system === 'rotation') return this.renderRotationStandings(s);
         return `
             <div class="table-wrap">
                 <table class="standings">
@@ -709,6 +783,35 @@ const UI = {
                     </tbody>
                 </table>
             </div>`;
+    },
+
+    renderRotationStandings(s) {
+        const byPoints = State.current.rotationRanking === 'points';
+        const fmt = v => v.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+        const diff = v => (v > 0 ? '+' : '') + v;
+        return `
+            <div class="table-wrap">
+                <table class="standings">
+                    <thead><tr>
+                        <th>#</th><th class="name-cell">Hráč</th><th title="Zápasy">Z</th><th title="Výhry">V</th><th title="Prohry">P</th>
+                        <th>${Utils.scoreUnitLabel()}</th><th title="Rozdíl míčů">+/−</th><th>Body</th>
+                        <th title="${byPoints ? 'Uhrané míče na zápas' : 'Body na zápas'}, podle toho se řadí">Ø ${byPoints ? 'míčů' : 'bodů'}</th>
+                    </tr></thead>
+                    <tbody>
+                        ${s.map((r, i) => `
+                            <tr>
+                                <td><span class="position-badge ${i < 3 && r.played ? `position-${i + 1}` : ''}">${i + 1}</span></td>
+                                <td class="name-cell">${r.player}</td>
+                                <td>${r.played}</td><td>${r.wins}</td><td>${r.losses}</td>
+                                <td class="muted-cell">${r.pointsWon}:${r.pointsLost}</td>
+                                <td class="muted-cell">${diff(r.pointsWon - r.pointsLost)}</td>
+                                <td>${r.points}</td>
+                                <td class="pts-cell">${r.played ? fmt(r.avg) : '–'}</td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+            <p class="kbd-hint">${Icons.svg('info')}Řadí se podle průměru na zápas, takže kdo seděl častěji, není znevýhodněn. Při shodě rozhoduje průměrný rozdíl míčů.</p>`;
     },
 
     renderBracketTab() {
@@ -772,7 +875,8 @@ const UI = {
         const c = State.current;
         const total = c.matches.length;
         const completed = c.matches.filter(m => m.completed).length;
-        const allCompleted = total > 0 && completed === total;
+        const allCompleted = total > 0 && completed === total &&
+            (c.system !== 'rotation' || c.rounds.length >= (c.rotationRounds || 7));
         const isGroups = c.system === 'groups';
 
         const actions = `
@@ -801,7 +905,10 @@ const UI = {
 
         return `
             ${this.pageHead(i18n.t('step.results'),
-                allCompleted ? 'Turnaj je dohraný. Gratulujeme vítězům.' : `Zbývá dohrát ${total - completed} z ${total} zápasů, pořadí je zatím průběžné.`,
+                allCompleted ? 'Turnaj je dohraný. Gratulujeme vítězům.'
+                    : c.system === 'rotation' && completed === total
+                        ? `Odehráno ${c.rounds.length} z ${c.rotationRounds || 7} plánovaných kol, pořadí je zatím průběžné. Další kolo vylosujete v kroku Zápasy.`
+                        : `Zbývá dohrát ${total - completed} z ${total} zápasů, pořadí je zatím průběžné.`,
                 actions)}
             ${allCompleted ? this.renderPodium() : ''}
             ${stats}
@@ -1379,6 +1486,7 @@ const UI = {
             swiss: '<path d="M10 7h10M28 7h10M14 16h10M32 16h4M10 25h4M22 25h16" />' + [[10, 7], [20, 7], [28, 7], [38, 7], [14, 16], [24, 16], [32, 16], [36, 16], [10, 25], [14, 25], [22, 25], [38, 25]].map(([x, y]) => dot(x, y)).join(''),
             groups: '<rect x="3" y="4" width="15" height="11" rx="2"/><rect x="3" y="18" width="15" height="11" rx="2"/><path d="M18 9.5h7v7h6M18 23.5h7v-7"/><path d="M31 16.5h6v-6h8M37 16.5v6h8"/>',
             knockout: '<path d="M4 6h10v8H4M14 10h10M4 20h10v8H4M14 24h10M24 10v14M24 17h12"/>' + '<circle cx="40" cy="17" r="3" class="g-fill"/>',
+            rotation: court + dot(13, 11) + dot(13, 21) + dot(35, 11) + dot(35, 21) + '<path d="M18 11.5c2.2-2.6 9.8-2.6 12 0M30 20.5c-2.2 2.6-9.8 2.6-12 0"/><path d="M27.6 9.6 30 11.5l-2.9.8M20.4 22.4 18 20.5l2.9-.8"/>',
             cross: '<path d="M4 7h10l6 9-6 9H4M44 7H34l-6 9 6 9h10"/><path d="M20 16h8"/>',
             positional: '<path d="M6 25h10V13H6zM19 25h10V6H19zM32 25h10V17H32z"/>',
             edit: '<path d="M17 6.5 21.5 11 11 21.5H6.5V17z"/>',

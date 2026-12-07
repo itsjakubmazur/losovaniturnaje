@@ -147,6 +147,10 @@ const Stats = {
     },
 
     calculate() {
+        if (State.current.system === 'rotation') {
+            State.current.standings = Rotation.standings();
+            return;
+        }
         if (State.current.playoffBracket?.type === 'positional' &&
             State.current.matches.some(m => m.positionTier !== undefined)) {
             this.calculatePositionalStandings();

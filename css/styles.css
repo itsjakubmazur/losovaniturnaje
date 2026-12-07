@@ -709,6 +709,8 @@ body.dark-mode .choice.active .glyph .g-fill { fill: var(--shuttle); }
 
 .sub-options { margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--rule-strong); animation: rise 0.3s var(--ease-out); }
 .sub-options .field-row { margin-bottom: 8px; }
+.sub-options > .note + .field, .sub-options > .field + .field { margin-top: 14px; }
+.sub-options > .field + .field-row { margin-top: 14px; }
 
 .rules summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; cursor: pointer; list-style: none; }
 .rules summary::-webkit-details-marker { display: none; }
@@ -889,6 +891,10 @@ body.dark-mode .avatar { color: var(--ink); }
 }
 .tag .i { width: 13px; height: 13px; }
 .tag-group { border-color: var(--group); color: var(--group); }
+.tag-gender { padding: 0 6px; font-size: 0.6875rem; color: var(--muted); vertical-align: 2px; }
+.round-sitouts { display: flex; align-items: center; gap: 6px; margin: -2px 4px 8px; font-size: 0.8125rem; color: var(--muted); }
+.round-sitouts .i { width: 14px; height: 14px; }
+.qa-gender { flex: 0 0 auto; width: auto; min-width: 84px; cursor: pointer; }
 body.dark-mode .tag-group { color: var(--ink); }
 .tag-live { border-color: color-mix(in srgb, var(--shuttle) 60%, transparent); background: color-mix(in srgb, var(--shuttle) 14%, transparent); }
 .tag-done { border-color: color-mix(in srgb, var(--win) 40%, transparent); color: var(--win); }

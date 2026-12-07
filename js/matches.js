@@ -9,6 +9,13 @@ const Matches = {
             this.generateRoundRobin();
         } else if (State.current.system === 'swiss') {
             Swiss.generateFirstRound();
+        } else if (State.current.system === 'rotation') {
+            State.current.rotationSitOuts = {};
+            const plan = Rotation.generateRound();
+            if (!plan) return;
+            goToMatches();
+            Utils.showNotification(`1. kolo vylosováno: ${Rotation.describeQuality(plan)}`);
+            return;
         } else if (State.current.system === 'groups') {
             this.generateGroups();
         } else if (State.current.system === 'knockout') {

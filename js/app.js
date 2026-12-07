@@ -176,6 +176,15 @@ function openParticipantModal(index = -1) {
                 <input type="text" id="modal-teamname" value="${participant?.teamName || ''}" placeholder="${i18n.currentLang === 'cs' ? 'Přezdívka (nepovinné)' : 'Nickname (optional)'}">
             </div>
             <div class="input-group">
+                <label>${i18n.currentLang === 'cs' ? 'Pohlaví' : 'Gender'}</label>
+                <select id="modal-gender">
+                    <option value="" ${!participant?.gender ? 'selected' : ''}>${i18n.currentLang === 'cs' ? 'Neuvedeno' : 'Not set'}</option>
+                    <option value="M" ${participant?.gender === 'M' ? 'selected' : ''}>${i18n.currentLang === 'cs' ? 'Muž' : 'Male'}</option>
+                    <option value="F" ${participant?.gender === 'F' ? 'selected' : ''}>${i18n.currentLang === 'cs' ? 'Žena' : 'Female'}</option>
+                </select>
+                <small>${i18n.currentLang === 'cs' ? 'Využije rotační čtyřhra (mix proti mixu, páry muž + žena)' : 'Used by rotating doubles'}</small>
+            </div>
+            <div class="input-group">
                 <label>${i18n.t('participant.club')}</label>
                 <input type="text" id="modal-club" value="${participant?.club || ''}" placeholder="${i18n.currentLang === 'cs' ? 'SK Badminton Praha' : 'SK Badminton Prague'}">
             </div>
@@ -220,13 +229,36 @@ function saveParticipant() {
         email: document.getElementById('modal-email').value.trim(),
         phone: document.getElementById('modal-phone').value.trim()
     };
+    const genderVal = document.getElementById('modal-gender')?.value;
+    if (genderVal) participant.gender = genderVal;
+    if (State.editingParticipantIndex >= 0) {
+        const prev = State.current.participants[State.editingParticipantIndex];
+        if (prev.absent) participant.absent = true;
+    }
 
     if (State.editingParticipantIndex >= 0) {
         const oldParticipant = State.current.participants[State.editingParticipantIndex];
         State.current.participants[State.editingParticipantIndex] = participant;
 
+        // Rotační čtyřhra: jméno je v páru jako hráč i jako partner
+        if (!oldParticipant.partner && oldParticipant.name !== participant.name) {
+            const oldName = oldParticipant.name, newName = participant.name;
+            State.current.matches.forEach(match => {
+                [match.player1, match.player2].forEach(t => {
+                    if (!t || !t.rotationTeam) return;
+                    if (t.name === oldName) t.name = newName;
+                    if (t.partner === oldName) t.partner = newName;
+                    t.members = (t.members || []).map(n => n === oldName ? newName : n);
+                });
+            });
+            Object.values(State.current.rotationSitOuts || {}).forEach(list => {
+                list.forEach((n, i) => { if (n === oldName) list[i] = newName; });
+            });
+        }
+
         // Aktualizuj jméno/partnera v existujících zápasech
         State.current.matches.forEach(match => {
+            if (match.player1 && match.player1.rotationTeam) return;
             if (match.player1 && match.player1.name === oldParticipant.name) {
                 match.player1 = Object.assign({}, match.player1, { name: participant.name, partner: participant.partner, teamName: participant.teamName });
             }
@@ -283,7 +315,11 @@ function quickAddParticipant() {
     const partner = partnerEl ? partnerEl.value.trim() : '';
     if (partnerEl && !partner) { partnerEl.focus(); Utils.showNotification('Doplňte partnera, ve čtyřhře hrají páry', 'error'); return; }
     const club = document.getElementById('qa-club').value.trim();
-    State.current.participants.push({ name, partner: partner || null, teamName: null, club, seed: 5, email: '', phone: '' });
+    const genderEl = document.getElementById('qa-gender');
+    const gender = genderEl ? genderEl.value : null;
+    if (gender) UI.lastGender = gender;
+    if (State.current.participants.some(p => p.name === name && !p.partner)) { nameEl.focus(); Utils.showNotification(`${name} už v seznamu je`, 'error'); return; }
+    State.current.participants.push({ name, partner: partner || null, teamName: null, club, seed: 5, email: '', phone: '', ...(gender ? { gender } : {}) });
     UI.newParticipantIdx = State.current.participants.length - 1;
     UI.focusQuickAdd = true;
     State.save();
@@ -332,9 +368,17 @@ function autoFillParticipants() {
         { name: 'Vojtěch Tůma', partner: 'Radek Pokorný', teamName: 'Turbíny' },
     ];
     const clubs = ['SK Praha', 'TJ Brno', 'BC Ostrava', 'SK Plzeň'];
-    const isDoubles = State.current.disciplineType === 'doubles';
+    const isDoubles = State.current.disciplineType === 'doubles' && State.current.system !== 'rotation';
 
-    if (isDoubles) {
+    if (State.current.system === 'rotation') {
+        const people = [['Jan Novák', 'M'], ['Petra Svobodová', 'F'], ['Karel Dvořák', 'M'], ['Tereza Černá', 'F'],
+            ['Martin Procházka', 'M'], ['Jiří Kučera', 'M'], ['Lucie Veselá', 'F'], ['Lukáš Horák', 'M'],
+            ['Ondřej Málek', 'M'], ['Eva Kratochvílová', 'F'], ['Adam Blažek', 'M'], ['Michaela Říhová', 'F'],
+            ['Jakub Šimák', 'M'], ['David Zeman', 'M']];
+        people.forEach(([name, gender], i) => {
+            State.current.participants.push({ name, gender, club: clubs[i % clubs.length], seed: Math.floor(Math.random() * 10) + 1 });
+        });
+    } else if (isDoubles) {
         doubles.forEach((pair, i) => {
             State.current.participants.push({
                 name: pair.name,
@@ -907,7 +951,11 @@ function saveCurrentAsTemplate() {
         pointsForDraw: State.current.pointsForDraw,
         bestOf: State.current.bestOf,
         pointsPerSet: State.current.pointsPerSet,
-        tieBreakPoints: State.current.tieBreakPoints
+        tieBreakPoints: State.current.tieBreakPoints,
+        rotationMode: State.current.rotationMode,
+        rotationGender: State.current.rotationGender,
+        rotationRanking: State.current.rotationRanking,
+        rotationRounds: State.current.rotationRounds
     };
 
     const templates = JSON.parse(localStorage.getItem('tournamentTemplates') || '[]');
@@ -937,7 +985,13 @@ function loadTemplate(id) {
         pointsForDraw: template.pointsForDraw,
         bestOf: template.bestOf,
         pointsPerSet: template.pointsPerSet,
-        tieBreakPoints: template.tieBreakPoints
+        tieBreakPoints: template.tieBreakPoints,
+        ...(template.rotationMode ? {
+            rotationMode: template.rotationMode,
+            rotationGender: template.rotationGender,
+            rotationRanking: template.rotationRanking,
+            rotationRounds: template.rotationRounds
+        } : {})
     });
 
     State.save();
@@ -970,9 +1024,8 @@ function detectCourtConflicts() {
             const m1 = playing[i];
             const m2 = playing[j];
 
-            const playerKey = p => p?.name || p;
-            const players1 = [playerKey(m1.player1), playerKey(m1.player2)];
-            const players2 = [playerKey(m2.player1), playerKey(m2.player2)];
+            const players1 = Courts.playerKeys(m1);
+            const players2 = Courts.playerKeys(m2);
 
             const overlapKeys = players1.filter(p => players2.includes(p));
             if (overlapKeys.length > 0) {

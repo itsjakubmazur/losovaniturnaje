@@ -37,6 +37,11 @@ const State = {
         consolationBrackets: [],
         knockoutLosers: {},
         knockoutLosersBrackets: [],
+        rotationMode: 'americano',
+        rotationGender: 'ignore',
+        rotationRanking: 'wins',
+        rotationRounds: 7,
+        rotationSitOuts: {},
         history: []
     },
 
@@ -281,6 +286,11 @@ const State = {
                 consolationBrackets: [],
                 knockoutLosers: {},
                 knockoutLosersBrackets: [],
+                rotationMode: 'americano',
+                rotationGender: 'ignore',
+                rotationRanking: 'wins',
+                rotationRounds: 7,
+                rotationSitOuts: {},
                 history: this.current.history
             };
             localStorage.removeItem('tournamentData');

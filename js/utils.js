@@ -38,6 +38,9 @@ const Utils = {
         // Nepřítomní (prezence) se do losu nezapočítávají
         const participants = allParticipants.filter(p => !p.absent);
 
+        // Rotační čtyřhra: hráči jednotlivě, páry skládá losování každé kolo
+        if (State.current.system === 'rotation') return participants.filter(p => !p.partner);
+
         if (disciplineType === 'singles') {
             // Pouze jednotlivci (bez partnera)
             return participants.filter(p => !p.partner);
@@ -66,7 +69,8 @@ const Utils = {
             'roundrobin': 'Každý s každým',
             'swiss': 'Švýcarský systém',
             'groups': 'Skupiny a playoff',
-            'knockout': 'Vyřazovací'
+            'knockout': 'Vyřazovací',
+            'rotation': 'Rotační čtyřhra'
         };
         return names[system || State.current.system] || system;
     },

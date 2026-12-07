@@ -1,5 +1,5 @@
 // Service Worker - Offline caching pro Losovací web
-const CACHE_NAME = 'losovaci-web-v10';
+const CACHE_NAME = 'losovaci-web-v11';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
     './js/ui.js',
     './js/matches.js',
     './js/swiss.js',
+    './js/rotation.js',
     './js/playoff.js',
     './js/stats.js',
     './js/export.js',

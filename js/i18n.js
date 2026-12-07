@@ -52,6 +52,7 @@ const i18n = {
             'system.swiss': 'Švýcarský systém',
             'system.groups': 'Skupiny a playoff',
             'system.knockout': 'Vyřazovací',
+            'system.rotation': 'Rotační čtyřhra',
 
             // Participants
             'participant.add': 'Přidat účastníka',
@@ -155,6 +156,7 @@ const i18n = {
             'system.swiss': 'Swiss System',
             'system.groups': 'Groups + Playoff',
             'system.knockout': 'Knockout',
+            'system.rotation': 'Rotating Doubles',
 
             // Participants
             'participant.add': 'Add Participant',
